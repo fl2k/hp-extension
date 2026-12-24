@@ -2,7 +2,7 @@ name: Build CloudStream Extension
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
@@ -14,7 +14,6 @@ jobs:
 
       - name: Inject NAS IP
         run: |
-          echo "Replacing NAS_IP_PLACEHOLDER with secret..."
           find . -name "*.kt" -type f -exec sed -i 's|NAS_IP_PLACEHOLDER|${{ secrets.NAS_IP }}|g' {} +
 
       - name: Set up JDK 17
@@ -29,21 +28,8 @@ jobs:
       - name: Build Extension
         run: ./gradlew make
 
-      - name: Locate and package .cs3 file
-        run: |
-          echo "--- Searching for built .cs3 files ---"
-          find . -name "*.cs3"
-          
-          mkdir -p deploy
-          # Copy any found .cs3 files into the deploy folder
-          find . -name "*.cs3" -exec cp {} deploy/ \;
-          
-          echo "--- Contents of deploy folder ---"
-          ls -la deploy/
-
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: extension-build
-          path: deploy/
-          if-no-files-found: error
+          path: build/plugins/*.cs3
