@@ -16,9 +16,14 @@ class HotphimNasProvider : MainAPI() {
 
     override val mainPage = mainPageOf(
         "$mainUrl/hotphim/list?page=" to "Mới Cập Nhật",
+        "$mainUrl/hotphim/list?dub=1&page=" to "Thuyết Minh",
+        "$mainUrl/hotphim/list?status=ongoing&page=" to "Đang Phát Sóng",
+        "$mainUrl/hotphim/list?status=completed&page=" to "Đã Hoàn Thành",
         "$mainUrl/hotphim/list?type=tv&page=" to "Phim Bộ",
         "$mainUrl/hotphim/list?type=movie&page=" to "Phim Lẻ",
-        "$mainUrl/hotphim/list?dub=1&page=" to "Thuyết Minh"
+        "$mainUrl/hotphim/list?year=2026&page=" to "Phim 2026",
+        "$mainUrl/hotphim/list?country=Trung+Quốc&page=" to "Phim Trung Quốc",
+        "$mainUrl/hotphim/list?country=Hàn+Quốc&page=" to "Phim Hàn Quốc"
     )
 
     data class SearchApiResult(
