@@ -94,17 +94,18 @@ class HotphimNasProvider : MainAPI() {
     }
 
     private fun SearchApiResult.toSearchResponse(): SearchResponse {
-        val isMovie = isMovieItem(this)
-        val detailsUrl = "$mainUrl/details?slug=${this.slug}" + if (isMovie) "&isMovie=1" else ""
+        val item = this
+        val isMovie = isMovieItem(item)
+        val detailsUrl = "$mainUrl/details?slug=${item.slug}" + if (isMovie) "&isMovie=1" else ""
 
         return newTvSeriesSearchResponse(
-            name = this.title,
+            name = item.title,
             url = detailsUrl,
             type = if (isMovie) TvType.Movie else TvType.TvSeries
         ) {
-            this.posterUrl = this.image?.takeIf { it.isNotBlank() }
+            this.posterUrl = item.image?.takeIf { it.isNotBlank() }
             this.posterHeaders = imgHeaders
-            this.year = this.year?.toIntOrNull()
+            this.year = item.year?.toIntOrNull()
         }
     }
 
