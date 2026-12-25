@@ -14,7 +14,6 @@ class HotphimNasProvider : MainAPI() {
     override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
 
     private val imgHeaders = mapOf("Referer" to "https://hotphimvn.space")
-    private val actorTagPrefix = "Diễn viên: "
 
     override val mainPage = mainPageOf(
         "hotphim/list?page=" to "Mới Cập Nhật",
@@ -126,23 +125,12 @@ class HotphimNasProvider : MainAPI() {
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val raw = request.data.trim()
-        val isActorSearch = raw.startsWith(actorTagPrefix)
-
-        if (isActorSearch && page > 1) {
-            return newHomePageResponse(request.name, emptyList(), hasNext = false)
-        }
-
+        val raw = request.data.trimStart('/')
         val fullUrl = when {
             raw.startsWith("http") -> "$raw$page"
-            raw.removePrefix("/").startsWith("hotphim/list") -> "$mainUrl/${raw.removePrefix("/")}$page"
-            isActorSearch -> {
-                val actorName = raw.removePrefix(actorTagPrefix).trim()
-                val encodedActor = URLEncoder.encode(actorName, "UTF-8")
-                "$mainUrl/search?wd=$encodedActor"
-            }
+            raw.startsWith("hotphim/list") -> "$mainUrl/$raw$page"
             else -> {
-                val encodedTag = URLEncoder.encode(raw, "UTF-8")
+                val encodedTag = URLEncoder.encode(request.data.trim(), "UTF-8")
                 "$mainUrl/hotphim/list?genre=$encodedTag&page=$page"
             }
         }
@@ -157,7 +145,7 @@ class HotphimNasProvider : MainAPI() {
         return newHomePageResponse(
             name = request.name,
             list = items,
-            hasNext = !isActorSearch && items.size >= 24
+            hasNext = items.size >= 24
         )
     }
 
@@ -194,20 +182,25 @@ class HotphimNasProvider : MainAPI() {
         }
 
         val cleanPlot = cleanHtmlText(movie.description)
-        val parsedGenres = movie.genres
+        val parsedTags = movie.genres
             ?.split(",")
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
-            .orEmpty()
 
-        val actorTags = movie.actors
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.take(8)
-            ?.map { "$actorTagPrefix$it" }
-            .orEmpty()
-
-        val combinedTags = (parsedGenres + actorTags).distinct()
+        val leadActor = movie.actors?.firstOrNull()?.trim()
+        val actorRecs = if (!leadActor.isNullOrEmpty()) {
+            val encodedActor = URLEncoder.encode(leadActor, "UTF-8")
+            app.get("$mainUrl/search?wd=$encodedActor")
+                .parsedSafe<SearchApiResponse>()
+                ?.results
+                ?.filter { it.slug != movie.slug }
+                ?.distinctBy { it.slug }
+                ?.take(15)
+                ?.map { it.toSearchResponse() }
+                .orEmpty()
+        } else {
+            emptyList()
+        }
 
         if ((movie.isMovie == true || isMovieHint) && episodeMap.size <= 1) {
             val langMap = episodeMap.values.firstOrNull()?.second ?: linkedMapOf("sub" to "Vietsub")
@@ -225,7 +218,8 @@ class HotphimNasProvider : MainAPI() {
                 this.posterHeaders = imgHeaders
                 this.plot = cleanPlot
                 this.year = movie.year
-                this.tags = combinedTags
+                this.tags = parsedTags
+                this.recommendations = actorRecs
                 addActors(movie.actors)
             }
         }
@@ -253,7 +247,8 @@ class HotphimNasProvider : MainAPI() {
             this.posterHeaders = imgHeaders
             this.plot = cleanPlot
             this.year = movie.year
-            this.tags = combinedTags
+            this.tags = parsedTags
+            this.recommendations = actorRecs
             addActors(movie.actors)
         }
     }
@@ -282,7 +277,7 @@ class HotphimNasProvider : MainAPI() {
                 val rawLink = source.proxyLink ?: source.link ?: return@forEach
                 val link = if (rawLink.startsWith("/")) "$mainUrl$rawLink" else rawLink
                 val isMp4 = link.contains("/proxy/stream", ignoreCase = true) ||
-                            link.contains(".mp4", ignoreCase = true)
+                    link.contains(".mp4", ignoreCase = true)
 
                 callback(
                     newExtractorLink(
