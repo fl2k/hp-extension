@@ -100,7 +100,6 @@ class HotphimNasProvider : MainAPI() {
                 
                 episodes.add(
                     newEpisode(
-                        data = dataStr,
                         name = "${langGroup.name} - ${ep.title ?: "Tập $epNum"}",
                         season = currentSeason,
                         episode = epNum
