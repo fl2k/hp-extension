@@ -21,9 +21,6 @@ class HotphimNasProvider : MainAPI() {
         "$mainUrl/hotphim/list?status=completed&page=" to "Đã Hoàn Thành",
         "$mainUrl/hotphim/list?type=tv&page=" to "Phim Bộ",
         "$mainUrl/hotphim/list?type=movie&page=" to "Phim Lẻ",
-        "$mainUrl/hotphim/list?year=2026&page=" to "Phim 2026",
-        "$mainUrl/hotphim/list?country=Trung+Quốc&page=" to "Phim Trung Quốc",
-        "$mainUrl/hotphim/list?country=Hàn+Quốc&page=" to "Phim Hàn Quốc"
     )
 
     data class SearchApiResult(
@@ -116,7 +113,18 @@ class HotphimNasProvider : MainAPI() {
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val res = app.get("${request.data}$page").parsedSafe<SearchApiResponse>()
+        val raw = request.data.trimStart('/')
+        val fullUrl = when {
+            raw.startsWith("http") -> "$raw$page"
+            raw.startsWith("hotphim/list") -> "$mainUrl/$raw$page"
+            else -> {
+                // Triggered when a user taps a clickable genre tag pill on a drama's details page
+                val encodedTag = URLEncoder.encode(request.data.trim(), "UTF-8")
+                "$mainUrl/hotphim/list?genre=$encodedTag&page=$page"
+            }
+        }
+
+        val res = app.get(fullUrl).parsedSafe<SearchApiResponse>()
             ?: return newHomePageResponse(request.name, emptyList())
 
         val items = res.results
