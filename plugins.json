@@ -1,10 +1,10 @@
 [
     {
         "iconUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2f/Korduene_Logo.png",
-        "fileHash": "sha256-025173c6bd890485c2da16581616889b9c1c9160a81f308dde2ab00d8a64071e",
+        "fileHash": "sha256-5b7eeee0d012f4e58c03acce6d647af90274734471c8a87dfaaa86865c81f07c",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/fl2k/hp-extension",
-        "fileSize": 21417,
+        "fileSize": 23918,
         "status": 1,
         "language": "en",
         "authors": [
