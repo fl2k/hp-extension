@@ -99,7 +99,7 @@ class HotphimNasProvider : MainAPI() {
                 val dataStr = """{"slug":"${movie.slug}","year":${movie.year ?: 0},"ep":$epNum,"type":"$mediaType"}"""
                 
                 episodes.add(
-                    Episode(
+                    newEpisode(
                         data = dataStr,
                         name = "${langGroup.name} - ${ep.title ?: "Tập $epNum"}",
                         season = currentSeason,
