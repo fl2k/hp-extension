@@ -69,10 +69,23 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("description") val description: String?,
         @JsonProperty("year") val year: Int?,
         @JsonProperty("genres") val genres: String? = null,
-        @JsonProperty("actors") val actors: List<String>? = null,
+        @JsonProperty("actors") val actorsRaw: Any? = null,
         @JsonProperty("is_movie") val isMovie: Boolean? = false,
         @JsonProperty("available_languages") val availableLanguages: List<DetailsLanguage>?
-    )
+    ) {
+        fun getActorList(): List<String> {
+            return when (actorsRaw) {
+                is List<*> -> actorsRaw.filterIsInstance<String>()
+                    .flatMap { it.split(",") }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                is String -> actorsRaw.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                else -> emptyList()
+            }
+        }
+    }
 
     data class DetailsApiResponse(
         @JsonProperty("success") val success: Boolean,
@@ -187,19 +200,31 @@ class HotphimNasProvider : MainAPI() {
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
 
-        val leadActor = movie.actors?.firstOrNull()?.trim()
-        val actorRecs = if (!leadActor.isNullOrEmpty()) {
-            val encodedActor = URLEncoder.encode(leadActor, "UTF-8")
-            app.get("$mainUrl/search?wd=$encodedActor")
+        val cleanActors = movie.getActorList()
+
+        var actorRecs = cleanActors
+            .flatMap { actor ->
+                val encodedActor = URLEncoder.encode(actor, "UTF-8")
+                app.get("$mainUrl/search?wd=$encodedActor")
+                    .parsedSafe<SearchApiResponse>()
+                    ?.results
+                    .orEmpty()
+            }
+            .filter { it.slug != movie.slug }
+            .distinctBy { it.slug }
+            .take(20)
+            .map { it.toSearchResponse() }
+
+        if (actorRecs.isEmpty() && !parsedTags.isNullOrEmpty()) {
+            val encodedGenre = URLEncoder.encode(parsedTags.first(), "UTF-8")
+            actorRecs = app.get("$mainUrl/hotphim/list?genre=$encodedGenre&page=1")
                 .parsedSafe<SearchApiResponse>()
                 ?.results
                 ?.filter { it.slug != movie.slug }
                 ?.distinctBy { it.slug }
-                ?.take(15)
+                ?.take(20)
                 ?.map { it.toSearchResponse() }
                 .orEmpty()
-        } else {
-            emptyList()
         }
 
         if ((movie.isMovie == true || isMovieHint) && episodeMap.size <= 1) {
@@ -220,7 +245,7 @@ class HotphimNasProvider : MainAPI() {
                 this.year = movie.year
                 this.tags = parsedTags
                 this.recommendations = actorRecs
-                addActors(movie.actors)
+                addActors(cleanActors)
             }
         }
 
@@ -249,7 +274,7 @@ class HotphimNasProvider : MainAPI() {
             this.year = movie.year
             this.tags = parsedTags
             this.recommendations = actorRecs
-            addActors(movie.actors)
+            addActors(cleanActors)
         }
     }
 
