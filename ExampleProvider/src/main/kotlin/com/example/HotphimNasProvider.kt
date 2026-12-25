@@ -197,13 +197,15 @@ class HotphimNasProvider : MainAPI() {
 
             res.data?.url?.forEach { source ->
                 val link = source.proxyLink ?: source.link ?: return@forEach
+                val isMp4 = link.contains("/proxy/stream", ignoreCase = true) ||
+                            link.contains(".mp4", ignoreCase = true)
 
                 callback(
                     newExtractorLink(
                         source = this.name,
                         name = "${this.name} - $label",
                         url = link,
-                        type = ExtractorLinkType.M3U8
+                        type = if (isMp4) ExtractorLinkType.VIDEO else ExtractorLinkType.M3U8
                     ) {
                         this.referer = "$mainUrl/"
                         this.quality = Qualities.Unknown.value
