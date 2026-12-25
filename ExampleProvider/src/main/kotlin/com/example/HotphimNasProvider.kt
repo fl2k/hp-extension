@@ -1,4 +1,4 @@
-package com.example // Note: Update this if your folder path is com/github/recloudstream/testplugins
+package com.github.recloudstream.testplugins // Note: Update this if your folder path is com/github/recloudstream/testplugins
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
