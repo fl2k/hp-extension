@@ -1,8 +1,8 @@
-name: Build CloudStream Extension
+name: Build and Deploy Extension
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "master", "main" ]
   workflow_dispatch:
 
 jobs:
@@ -14,6 +14,7 @@ jobs:
 
       - name: Inject NAS IP
         run: |
+          echo "Replacing NAS_IP_PLACEHOLDER with secret..."
           find . -name "*.kt" -type f -exec sed -i 's|NAS_IP_PLACEHOLDER|${{ secrets.NAS_IP }}|g' {} +
 
       - name: Set up JDK 17
@@ -28,8 +29,35 @@ jobs:
       - name: Build Extension
         run: ./gradlew make
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+      - name: Prepare Deploy Files
+        run: |
+          mkdir -p deploy
+          
+          # Find and copy the compiled .cs3 file into the deploy folder
+          find . -name "*.cs3" -exec cp {} deploy/ \;
+          
+          # Dynamically get the name of the .cs3 file
+          CS3_FILE=$(find deploy -name "*.cs3" -exec basename {} \; | head -n 1)
+          
+          # Create repo.json that points directly to this file on the 'builds' branch
+          cat <<EOF > deploy/repo.json
+          {
+            "name": "Fung's HotPhim NAS",
+            "description": "Custom NAS extension",
+            "manifestVersion": 1,
+            "pluginLists": [
+              "https://raw.githubusercontent.com/${{ github.repository }}/builds/$CS3_FILE"
+            ]
+          }
+          EOF
+          
+          echo "--- Files ready for deployment ---"
+          ls -la deploy/
+
+      - name: Deploy to builds branch
+        uses: peaceiris/actions-gh-pages@v3
         with:
-          name: extension-build
-          path: build/plugins/*.cs3
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./deploy
+          publish_branch: builds
+          keep_files: false  # Keeps the branch clean, containing ONLY the latest build
