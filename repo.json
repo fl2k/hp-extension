@@ -1,0 +1,8 @@
+{
+  "name": "Fung's HotPhim NAS",
+  "description": "Custom NAS extension",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/fl2k/hp-extension/builds/plugins.json"
+  ]
+}

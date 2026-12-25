@@ -1,0 +1,23 @@
+[
+    {
+        "iconUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2f/Korduene_Logo.png",
+        "fileHash": "sha256-52e4ce11e020c9cc136d7a9c84675dc71db976c9c5e734a6d3aa7fd1fcfec365",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/fl2k/hp-extension",
+        "fileSize": 19607,
+        "status": 1,
+        "language": "en",
+        "authors": [
+            "Cloudburst",
+            "Luna712"
+        ],
+        "tvTypes": [
+            "Movie"
+        ],
+        "version": 1,
+        "internalName": "ExampleProvider",
+        "description": "Lorem ipsum",
+        "url": "https://raw.githubusercontent.com/fl2k/hp-extension/builds/ExampleProvider.cs3",
+        "name": "ExampleProvider"
+    }
+]
