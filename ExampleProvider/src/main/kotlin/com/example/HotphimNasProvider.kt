@@ -86,27 +86,38 @@ class HotphimNasProvider : MainAPI() {
         val res = app.get(url).parsedSafe<DetailsApiResponse>() ?: return null
         val movie = res.movie ?: return null
 
-        val episodes = mutableListOf<Episode>()
-        var seasonIndex = 1
-        
+        // Map episode number -> Pair(Episode Title, Map of type -> display label like "sub" to "Vietsub")
+        val episodeMap = linkedMapOf<Int, Pair<String?, MutableMap<String, String>>>()
+
         movie.availableLanguages?.forEach { langGroup ->
             val mediaType = if (langGroup.type == "dub") "dub" else "sub"
-            val currentSeason = seasonIndex++
-            
+            val label = langGroup.name.ifBlank { if (mediaType == "dub") "Thuyết Minh" else "Vietsub" }
+
             langGroup.episodes.forEach { ep ->
                 val epNum = ep.number.filter { it.isDigit() }.toIntOrNull() ?: return@forEach
-                
-                val dataStr = """{"slug":"${movie.slug}","year":${movie.year ?: 0},"ep":$epNum,"type":"$mediaType"}"""
-                
-                episodes.add(
-                    newEpisode(dataStr) {
-                        this.name = "${langGroup.name} - ${ep.title ?: "Tập $epNum"}"
-                        this.season = currentSeason
-                        this.episode = epNum
-                    }
-                )
+                val entry = episodeMap.getOrPut(epNum) { Pair(ep.title, linkedMapOf()) }
+                entry.second[mediaType] = label
             }
         }
+
+        val episodes = episodeMap.map { (epNum, info) ->
+            val (epTitle, langMap) = info
+            // Encodes available tracks as "sub:Vietsub|dub:Thuyết Minh"
+            val tracksEncoded = langMap.entries.joinToString("|") { "${it.key}:${it.value}" }
+            val dataStr = """{"slug":"${movie.slug}","year":${movie.year ?: 0},"ep":$epNum,"tracks":"$tracksEncoded"}"""
+
+            newEpisode(dataStr) {
+                this.name = epTitle?.takeIf { it.isNotBlank() } ?: "Tập $epNum"
+                this.season = 1
+                this.episode = epNum
+            }
+        }
+
+        // Clean HTML entities like &quot; from the API description
+        val cleanPlot = movie.description
+            ?.replace("&quot;", "\"")
+            ?.replace("&amp;", "&")
+            ?.replace("&#039;", "'")
 
         return newTvSeriesLoadResponse(
             name = movie.title,
@@ -116,7 +127,7 @@ class HotphimNasProvider : MainAPI() {
         ) {
             this.posterUrl = movie.poster?.takeIf { it.isNotBlank() }
             this.backgroundPosterUrl = movie.backgroundImage?.takeIf { it.isNotBlank() }
-            this.plot = movie.description
+            this.plot = cleanPlot
             this.year = movie.year
         }
     }
@@ -130,26 +141,32 @@ class HotphimNasProvider : MainAPI() {
         val slug = Regex(""""slug":"([^"]+)"""").find(data)?.groupValues?.get(1) ?: return false
         val year = Regex(""""year":(\d+)""").find(data)?.groupValues?.get(1) ?: "0"
         val ep   = Regex(""""ep":(\d+)""").find(data)?.groupValues?.get(1) ?: "1"
-        val type = Regex(""""type":"([^"]+)"""").find(data)?.groupValues?.get(1) ?: "sub"
+        val tracksRaw = Regex(""""tracks":"([^"]+)"""").find(data)?.groupValues?.get(1) ?: "sub:Vietsub"
 
-        val url = "$mainUrl/sources?slug=$slug&year=$year&mediaType=$type&episodeId=$ep"
-        
-        val res = app.get(url, timeout = 60).parsedSafe<SourcesApiResponse>() ?: return false
-        
-        res.data?.url?.forEach { source ->
-            val link = source.proxyLink ?: source.link ?: return@forEach
-            
-            callback(
-                newExtractorLink(
-                    source = this.name,
-                    name = "${this.name} ${type.uppercase()}",
-                    url = link,
-                    type = ExtractorLinkType.M3U8
-                ) {
-                    this.referer = "$mainUrl/"
-                    this.quality = Qualities.Unknown.value
-                }
-            )
+        val tracks = tracksRaw.split("|").mapNotNull {
+            val parts = it.split(":", limit = 2)
+            if (parts.size == 2) Pair(parts[0], parts[1]) else null
+        }
+
+        for ((type, label) in tracks) {
+            val url = "$mainUrl/sources?slug=$slug&year=$year&mediaType=$type&episodeId=$ep"
+            val res = app.get(url, timeout = 60).parsedSafe<SourcesApiResponse>() ?: continue
+
+            res.data?.url?.forEach { source ->
+                val link = source.proxyLink ?: source.link ?: return@forEach
+
+                callback(
+                    newExtractorLink(
+                        source = this.name,
+                        name = "${this.name} - $label",
+                        url = link,
+                        type = ExtractorLinkType.M3U8
+                    ) {
+                        this.referer = "$mainUrl/"
+                        this.quality = Qualities.Unknown.value
+                    }
+                )
+            }
         }
         return true
     }
