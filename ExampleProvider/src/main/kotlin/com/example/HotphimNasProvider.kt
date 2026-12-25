@@ -61,6 +61,7 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("background_image") val backgroundImage: String?,
         @JsonProperty("description") val description: String?,
         @JsonProperty("year") val year: Int?,
+        @JsonProperty("genres") val genres: String? = null,
         @JsonProperty("is_movie") val isMovie: Boolean? = false,
         @JsonProperty("available_languages") val availableLanguages: List<DetailsLanguage>?
     )
@@ -179,6 +180,7 @@ class HotphimNasProvider : MainAPI() {
                 this.posterHeaders = imgHeaders
                 this.plot = cleanPlot
                 this.year = movie.year
+                this.tags = movie.genres?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
             }
         }
 
@@ -205,6 +207,7 @@ class HotphimNasProvider : MainAPI() {
             this.posterHeaders = imgHeaders
             this.plot = cleanPlot
             this.year = movie.year
+            this.tags = movie.genres?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
         }
     }
 
