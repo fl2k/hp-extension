@@ -12,13 +12,18 @@ class HotphimNasProvider : MainAPI() {
     override val hasMainPage = false
     override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
 
+    private val imgHeaders = mapOf("Referer" to "https://hotphimvn.space")
+
     data class SearchApiResult(
         @JsonProperty("slug") val slug: String,
         @JsonProperty("title") val title: String,
         @JsonProperty("year") val year: String?,
         @JsonProperty("image") val image: String?,
         @JsonProperty("type") val type: String?,
-        @JsonProperty("language") val language: String?
+        @JsonProperty("language") val language: String?,
+        @JsonProperty("status") val status: String?,
+        @JsonProperty("status_raw") val statusRaw: String?,
+        @JsonProperty("available_episodes") val availableEpisodes: Int?
     )
     data class SearchApiResponse(
         @JsonProperty("success") val success: Boolean,
@@ -41,6 +46,7 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("background_image") val backgroundImage: String?,
         @JsonProperty("description") val description: String?,
         @JsonProperty("year") val year: Int?,
+        @JsonProperty("is_movie") val isMovie: Boolean? = false,
         @JsonProperty("available_languages") val availableLanguages: List<DetailsLanguage>?
     )
     data class DetailsApiResponse(
@@ -59,6 +65,21 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("data") val data: SourcesData?
     )
 
+    private fun isMovieItem(item: SearchApiResult): Boolean {
+        if (item.type.equals("movie", ignoreCase = true)) return true
+        val raw = item.statusRaw ?: ""
+        return item.availableEpisodes == null && raw.contains("full", ignoreCase = true)
+    }
+
+    private fun cleanHtmlText(text: String?): String? {
+        return text
+            ?.replace("&quot;", "\"")
+            ?.replace("&amp;", "&")
+            ?.replace("&#039;", "'")
+            ?.replace("&lt;", "<")
+            ?.replace("&gt;", ">")
+    }
+
     override suspend fun search(query: String): List<SearchResponse> {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
         val url = "$mainUrl/search?wd=$encodedQuery"
@@ -69,21 +90,26 @@ class HotphimNasProvider : MainAPI() {
         val uniqueResults = res.results.groupBy { it.slug }.map { it.value.first() }
 
         return uniqueResults.map { item ->
-            val type = if (item.type == "movie") TvType.Movie else TvType.TvSeries
+            val isMovie = isMovieItem(item)
+            val detailsUrl = "$mainUrl/details?slug=${item.slug}" + if (isMovie) "&isMovie=1" else ""
             
             newTvSeriesSearchResponse(
                 name = item.title,
-                url = "$mainUrl/details?slug=${item.slug}",
-                type = type
+                url = detailsUrl,
+                type = if (isMovie) TvType.Movie else TvType.TvSeries
             ) {
                 this.posterUrl = item.image?.takeIf { it.isNotBlank() }
+                this.posterHeaders = imgHeaders
                 this.year = item.year?.toIntOrNull()
             }
         }
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val res = app.get(url).parsedSafe<DetailsApiResponse>() ?: return null
+        val isMovieHint = url.contains("isMovie=1")
+        val apiUrl = url.substringBefore("&isMovie=1")
+
+        val res = app.get(apiUrl).parsedSafe<DetailsApiResponse>() ?: return null
         val movie = res.movie ?: return null
 
         // Map episode number -> Pair(Episode Title, Map of type -> display label like "sub" to "Vietsub")
@@ -100,6 +126,28 @@ class HotphimNasProvider : MainAPI() {
             }
         }
 
+        val cleanPlot = cleanHtmlText(movie.description)
+
+        // Single "Full" movie -> use newMovieLoadResponse so Cloudstream shows a Play button instead of Tập 1
+        if ((movie.isMovie == true || isMovieHint) && episodeMap.size <= 1) {
+            val langMap = episodeMap.values.firstOrNull()?.second ?: linkedMapOf("sub" to "Vietsub")
+            val tracksEncoded = langMap.entries.joinToString("|") { "${it.key}:${it.value}" }
+            val dataStr = """{"slug":"${movie.slug}","year":${movie.year ?: 0},"ep":1,"tracks":"$tracksEncoded"}"""
+
+            return newMovieLoadResponse(
+                name = movie.title,
+                url = url,
+                type = TvType.Movie,
+                dataUrl = dataStr
+            ) {
+                this.posterUrl = movie.poster?.takeIf { it.isNotBlank() }
+                this.backgroundPosterUrl = movie.backgroundImage?.takeIf { it.isNotBlank() }
+                this.posterHeaders = imgHeaders
+                this.plot = cleanPlot
+                this.year = movie.year
+            }
+        }
+
         val episodes = episodeMap.map { (epNum, info) ->
             val (epTitle, langMap) = info
             // Encodes available tracks as "sub:Vietsub|dub:Thuyết Minh"
@@ -113,12 +161,6 @@ class HotphimNasProvider : MainAPI() {
             }
         }
 
-        // Clean HTML entities like &quot; from the API description
-        val cleanPlot = movie.description
-            ?.replace("&quot;", "\"")
-            ?.replace("&amp;", "&")
-            ?.replace("&#039;", "'")
-
         return newTvSeriesLoadResponse(
             name = movie.title,
             url = url,
@@ -127,6 +169,7 @@ class HotphimNasProvider : MainAPI() {
         ) {
             this.posterUrl = movie.poster?.takeIf { it.isNotBlank() }
             this.backgroundPosterUrl = movie.backgroundImage?.takeIf { it.isNotBlank() }
+            this.posterHeaders = imgHeaders
             this.plot = cleanPlot
             this.year = movie.year
         }
