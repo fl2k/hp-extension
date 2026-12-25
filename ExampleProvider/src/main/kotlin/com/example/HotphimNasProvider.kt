@@ -2,6 +2,7 @@ package com.github.recloudstream.testplugins
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.utils.*
 import java.net.URLEncoder
 
@@ -15,12 +16,21 @@ class HotphimNasProvider : MainAPI() {
     private val imgHeaders = mapOf("Referer" to "https://hotphimvn.space")
 
     override val mainPage = mainPageOf(
-        "$mainUrl/hotphim/list?page=" to "Mới Cập Nhật",
-        "$mainUrl/hotphim/list?dub=1&page=" to "Thuyết Minh",
-        "$mainUrl/hotphim/list?status=ongoing&page=" to "Đang Phát Sóng",
-        "$mainUrl/hotphim/list?status=completed&page=" to "Đã Hoàn Thành",
-        "$mainUrl/hotphim/list?type=tv&page=" to "Phim Bộ",
-        "$mainUrl/hotphim/list?type=movie&page=" to "Phim Lẻ",
+        "hotphim/list?page=" to "Mới Cập Nhật",
+        "hotphim/list?dub=1&page=" to "Thuyết Minh",
+        "hotphim/list?status=ongoing&page=" to "Đang Phát Sóng",
+        "hotphim/list?status=completed&page=" to "Đã Hoàn Thành",
+        "hotphim/list?type=tv&page=" to "Phim Bộ",
+        "hotphim/list?type=movie&page=" to "Phim Lẻ",
+        "hotphim/list?genre=Cổ+Trang&page=" to "Cổ Trang",
+        "hotphim/list?genre=Tình+Cảm&page=" to "Tình Cảm",
+        "hotphim/list?genre=Ngôn+Tình&page=" to "Ngôn Tình",
+        "hotphim/list?genre=Tiên+Hiệp&page=" to "Tiên Hiệp",
+        "hotphim/list?genre=Huyền+Huyễn&page=" to "Huyền Huyễn",
+        "hotphim/list?genre=Xuyên+Không&page=" to "Xuyên Không",
+        "hotphim/list?genre=Hành+Động&page=" to "Hành Động",
+        "hotphim/list?genre=Hoạt+Hình&page=" to "Hoạt Hình",
+        "hotphim/list?genre=Phim+Ngắn&page=" to "Phim Ngắn"
     )
 
     data class SearchApiResult(
@@ -59,6 +69,7 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("description") val description: String?,
         @JsonProperty("year") val year: Int?,
         @JsonProperty("genres") val genres: String? = null,
+        @JsonProperty("actors") val actors: List<String>? = null,
         @JsonProperty("is_movie") val isMovie: Boolean? = false,
         @JsonProperty("available_languages") val availableLanguages: List<DetailsLanguage>?
     )
@@ -92,6 +103,7 @@ class HotphimNasProvider : MainAPI() {
             ?.replace("&quot;", "\"")
             ?.replace("&amp;", "&")
             ?.replace("&#039;", "'")
+            ?.replace("&#39;", "'")
             ?.replace("&lt;", "<")
             ?.replace("&gt;", ">")
     }
@@ -118,7 +130,6 @@ class HotphimNasProvider : MainAPI() {
             raw.startsWith("http") -> "$raw$page"
             raw.startsWith("hotphim/list") -> "$mainUrl/$raw$page"
             else -> {
-                // Triggered when a user taps a clickable genre tag pill on a drama's details page
                 val encodedTag = URLEncoder.encode(request.data.trim(), "UTF-8")
                 "$mainUrl/hotphim/list?genre=$encodedTag&page=$page"
             }
@@ -171,6 +182,7 @@ class HotphimNasProvider : MainAPI() {
         }
 
         val cleanPlot = cleanHtmlText(movie.description)
+        val parsedTags = movie.genres?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
 
         if ((movie.isMovie == true || isMovieHint) && episodeMap.size <= 1) {
             val langMap = episodeMap.values.firstOrNull()?.second ?: linkedMapOf("sub" to "Vietsub")
@@ -188,7 +200,8 @@ class HotphimNasProvider : MainAPI() {
                 this.posterHeaders = imgHeaders
                 this.plot = cleanPlot
                 this.year = movie.year
-                this.tags = movie.genres?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+                this.tags = parsedTags
+                addActors(movie.actors)
             }
         }
 
@@ -215,7 +228,8 @@ class HotphimNasProvider : MainAPI() {
             this.posterHeaders = imgHeaders
             this.plot = cleanPlot
             this.year = movie.year
-            this.tags = movie.genres?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+            this.tags = parsedTags
+            addActors(movie.actors)
         }
     }
 
@@ -230,8 +244,8 @@ class HotphimNasProvider : MainAPI() {
         val ep = Regex(""""ep":(\d+)""").find(data)?.groupValues?.get(1) ?: "1"
         val tracksRaw = Regex(""""tracks":"([^"]+)"""").find(data)?.groupValues?.get(1) ?: "sub:Vietsub"
 
-        val tracks = tracksRaw.split("|").mapNotNull {
-            val parts = it.split(":", limit = 2)
+        val tracks = tracksRaw.split("|").mapNotNull { entry ->
+            val parts = entry.split(":", limit = 2)
             if (parts.size == 2) Pair(parts[0], parts[1]) else null
         }
 
