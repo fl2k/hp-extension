@@ -1,4 +1,4 @@
-package com.github.recloudstream.testplugins // Note: Update this if your folder path is com/github/recloudstream/testplugins
+package com.github.recloudstream.testplugins
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
@@ -9,10 +9,17 @@ class HotphimNasProvider : MainAPI() {
     override var mainUrl = "http://NAS_IP_PLACEHOLDER:8009"
     override var name = "HotPhim NAS"
     override var lang = "vi"
-    override val hasMainPage = false
+    override val hasMainPage = true
     override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
 
     private val imgHeaders = mapOf("Referer" to "https://hotphimvn.space")
+
+    override val mainPage = mainPageOf(
+        "$mainUrl/hotphim/list?page=" to "Mới Cập Nhật",
+        "$mainUrl/hotphim/list?type=tv&page=" to "Phim Bộ",
+        "$mainUrl/hotphim/list?type=movie&page=" to "Phim Lẻ",
+        "$mainUrl/hotphim/list?dub=1&page=" to "Thuyết Minh"
+    )
 
     data class SearchApiResult(
         @JsonProperty("slug") val slug: String,
@@ -25,6 +32,7 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("status_raw") val statusRaw: String?,
         @JsonProperty("available_episodes") val availableEpisodes: Int?
     )
+
     data class SearchApiResponse(
         @JsonProperty("success") val success: Boolean,
         @JsonProperty("results") val results: List<SearchApiResult>
@@ -34,11 +42,13 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("number") val number: String,
         @JsonProperty("title") val title: String?
     )
+
     data class DetailsLanguage(
         @JsonProperty("name") val name: String,
-        @JsonProperty("type") val type: String, 
+        @JsonProperty("type") val type: String,
         @JsonProperty("episodes") val episodes: List<DetailsEpisode>
     )
+
     data class DetailsMovie(
         @JsonProperty("slug") val slug: String,
         @JsonProperty("title") val title: String,
@@ -49,6 +59,7 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("is_movie") val isMovie: Boolean? = false,
         @JsonProperty("available_languages") val availableLanguages: List<DetailsLanguage>?
     )
+
     data class DetailsApiResponse(
         @JsonProperty("success") val success: Boolean,
         @JsonProperty("movie") val movie: DetailsMovie?
@@ -58,9 +69,11 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("proxy_link") val proxyLink: String?,
         @JsonProperty("link") val link: String?
     )
+
     data class SourcesData(
         @JsonProperty("url") val url: List<SourceUrl>?
     )
+
     data class SourcesApiResponse(
         @JsonProperty("data") val data: SourcesData?
     )
@@ -80,29 +93,46 @@ class HotphimNasProvider : MainAPI() {
             ?.replace("&gt;", ">")
     }
 
+    private fun SearchApiResult.toSearchResponse(): SearchResponse {
+        val isMovie = isMovieItem(this)
+        val detailsUrl = "$mainUrl/details?slug=${this.slug}" + if (isMovie) "&isMovie=1" else ""
+
+        return newTvSeriesSearchResponse(
+            name = this.title,
+            url = detailsUrl,
+            type = if (isMovie) TvType.Movie else TvType.TvSeries
+        ) {
+            this.posterUrl = this.image?.takeIf { it.isNotBlank() }
+            this.posterHeaders = imgHeaders
+            this.year = this.year?.toIntOrNull()
+        }
+    }
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val res = app.get("${request.data}$page").parsedSafe<SearchApiResponse>()
+            ?: return newHomePageResponse(request.name, emptyList())
+
+        val items = res.results
+            .groupBy { it.slug }
+            .map { it.value.first().toSearchResponse() }
+
+        return newHomePageResponse(
+            name = request.name,
+            list = items,
+            hasNext = items.size >= 24
+        )
+    }
+
     override suspend fun search(query: String): List<SearchResponse> {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
         val url = "$mainUrl/search?wd=$encodedQuery"
-        
+
         val res = app.get(url).parsedSafe<SearchApiResponse>() ?: return emptyList()
         if (!res.success) return emptyList()
 
-        val uniqueResults = res.results.groupBy { it.slug }.map { it.value.first() }
-
-        return uniqueResults.map { item ->
-            val isMovie = isMovieItem(item)
-            val detailsUrl = "$mainUrl/details?slug=${item.slug}" + if (isMovie) "&isMovie=1" else ""
-            
-            newTvSeriesSearchResponse(
-                name = item.title,
-                url = detailsUrl,
-                type = if (isMovie) TvType.Movie else TvType.TvSeries
-            ) {
-                this.posterUrl = item.image?.takeIf { it.isNotBlank() }
-                this.posterHeaders = imgHeaders
-                this.year = item.year?.toIntOrNull()
-            }
-        }
+        return res.results
+            .groupBy { it.slug }
+            .map { it.value.first().toSearchResponse() }
     }
 
     override suspend fun load(url: String): LoadResponse? {
@@ -112,7 +142,6 @@ class HotphimNasProvider : MainAPI() {
         val res = app.get(apiUrl).parsedSafe<DetailsApiResponse>() ?: return null
         val movie = res.movie ?: return null
 
-        // Map episode number -> Pair(Episode Title, Map of type -> display label like "sub" to "Vietsub")
         val episodeMap = linkedMapOf<Int, Pair<String?, MutableMap<String, String>>>()
 
         movie.availableLanguages?.forEach { langGroup ->
@@ -128,7 +157,6 @@ class HotphimNasProvider : MainAPI() {
 
         val cleanPlot = cleanHtmlText(movie.description)
 
-        // Single "Full" movie -> use newMovieLoadResponse so Cloudstream shows a Play button instead of Tập 1
         if ((movie.isMovie == true || isMovieHint) && episodeMap.size <= 1) {
             val langMap = episodeMap.values.firstOrNull()?.second ?: linkedMapOf("sub" to "Vietsub")
             val tracksEncoded = langMap.entries.joinToString("|") { "${it.key}:${it.value}" }
@@ -150,7 +178,6 @@ class HotphimNasProvider : MainAPI() {
 
         val episodes = episodeMap.map { (epNum, info) ->
             val (epTitle, langMap) = info
-            // Encodes available tracks as "sub:Vietsub|dub:Thuyết Minh"
             val tracksEncoded = langMap.entries.joinToString("|") { "${it.key}:${it.value}" }
             val dataStr = """{"slug":"${movie.slug}","year":${movie.year ?: 0},"ep":$epNum,"tracks":"$tracksEncoded"}"""
 
@@ -183,7 +210,7 @@ class HotphimNasProvider : MainAPI() {
     ): Boolean {
         val slug = Regex(""""slug":"([^"]+)"""").find(data)?.groupValues?.get(1) ?: return false
         val year = Regex(""""year":(\d+)""").find(data)?.groupValues?.get(1) ?: "0"
-        val ep   = Regex(""""ep":(\d+)""").find(data)?.groupValues?.get(1) ?: "1"
+        val ep = Regex(""""ep":(\d+)""").find(data)?.groupValues?.get(1) ?: "1"
         val tracksRaw = Regex(""""tracks":"([^"]+)"""").find(data)?.groupValues?.get(1) ?: "sub:Vietsub"
 
         val tracks = tracksRaw.split("|").mapNotNull {
@@ -196,7 +223,8 @@ class HotphimNasProvider : MainAPI() {
             val res = app.get(url, timeout = 60).parsedSafe<SourcesApiResponse>() ?: continue
 
             res.data?.url?.forEach { source ->
-                val link = source.proxyLink ?: source.link ?: return@forEach
+                val rawLink = source.proxyLink ?: source.link ?: return@forEach
+                val link = if (rawLink.startsWith("/")) "$mainUrl$rawLink" else rawLink
                 val isMp4 = link.contains("/proxy/stream", ignoreCase = true) ||
                             link.contains(".mp4", ignoreCase = true)
 
