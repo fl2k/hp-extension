@@ -1,4 +1,4 @@
-package com.github.recloudstream.testplugins // Keep this matching the folder name!
+package com.example // Note: Update this if your folder path is com/github/recloudstream/testplugins
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
@@ -9,7 +9,7 @@ class HotphimNasProvider : MainAPI() {
     override var mainUrl = "http://NAS_IP_PLACEHOLDER:8009"
     override var name = "HotPhim NAS"
     override var lang = "vi"
-    override val hasMainPage = true
+    override val hasMainPage = false
     override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
 
     data class SearchApiResult(
@@ -59,16 +59,16 @@ class HotphimNasProvider : MainAPI() {
         @JsonProperty("data") val data: SourcesData?
     )
 
-    override suspend fun search(query: String): List<SearchResponse>? {
+    override suspend fun search(query: String): List<SearchResponse> {
         val encodedQuery = URLEncoder.encode(query, "UTF-8")
         val url = "$mainUrl/search?wd=$encodedQuery"
         
-        val res = app.get(url).parsedSafe<SearchApiResponse>() ?: return null
-        if (!res.success) return null
+        val res = app.get(url).parsedSafe<SearchApiResponse>() ?: return emptyList()
+        if (!res.success) return emptyList()
 
         val uniqueResults = res.results.groupBy { it.slug }.map { it.value.first() }
 
-        return uniqueResults.mapNotNull { item ->
+        return uniqueResults.map { item ->
             val type = if (item.type == "movie") TvType.Movie else TvType.TvSeries
             
             newTvSeriesSearchResponse(
@@ -99,11 +99,11 @@ class HotphimNasProvider : MainAPI() {
                 val dataStr = """{"slug":"${movie.slug}","year":${movie.year ?: 0},"ep":$epNum,"type":"$mediaType"}"""
                 
                 episodes.add(
-                    newEpisode(
-                        name = "${langGroup.name} - ${ep.title ?: "Tập $epNum"}",
-                        season = currentSeason,
-                        episode = epNum
-                    )
+                    newEpisode(dataStr) {
+                        this.name = "${langGroup.name} - ${ep.title ?: "Tập $epNum"}"
+                        this.season = currentSeason
+                        this.episode = epNum
+                    }
                 )
             }
         }
