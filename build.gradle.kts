@@ -13,8 +13,7 @@ buildscript {
 
     dependencies {
         classpath("com.android.tools.build:gradle:8.7.3")
-        // Pin to the exact JitPack commit hash instead of -SNAPSHOT
-        classpath("com.github.recloudstream:gradle:32895aedb6")
+        classpath("com.github.recloudstream:gradle:master-SNAPSHOT")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0")
     }
 }
